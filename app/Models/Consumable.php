@@ -13,6 +13,7 @@ use App\Presenters\Presentable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Watson\Validating\ValidatingTrait;
@@ -163,6 +164,14 @@ class Consumable extends SnipeModel
         return $this->hasMany(ConsumableAssignment::class);
     }
 
+    public function assets()
+    {
+        return $this->belongsToMany(Asset::class, 'consumables_users', 'consumable_id', 'assigned_to')
+            ->wherePivot('assigned_type', Asset::class)
+            ->withPivot('id', 'created_at', 'note', 'assigned_type')
+            ->withTrashed();
+    }
+
     /**
      * Establishes the component -> company relationship
      *
@@ -253,7 +262,11 @@ class Consumable extends SnipeModel
      */
     public function users() : Relation
     {
-        return $this->belongsToMany(User::class, 'consumables_users', 'consumable_id', 'assigned_to')->withPivot('created_by')->withTrashed()->withTimestamps();
+        return $this->belongsToMany(User::class, 'consumables_users', 'consumable_id', 'assigned_to')
+            ->wherePivot('assigned_type', User::class)
+            ->withPivot('created_by', 'assigned_type')
+            ->withTrashed()
+            ->withTimestamps();
     }
 
     /**
@@ -303,7 +316,7 @@ class Consumable extends SnipeModel
      */
     public function numCheckedOut()
     {
-        return $this->consumables_users_count ?? $this->users()->count();
+        return $this->consumables_users_count ?? $this->consumableAssignments()->count();
     }
 
     /**
@@ -322,8 +335,56 @@ class Consumable extends SnipeModel
         return $remaining;
     }
     public function totalCostSum() {
+        return $this->purchase_cost !== null ? $this->numCheckedOut() * $this->purchase_cost : null;
+    }
 
-        return $this->purchase_cost !== null ? $this->qty * $this->purchase_cost : null;
+    public function numConsumablesUsed(): int
+    {
+        return (int) $this->assetlog()
+            ->where('action_type', '=', 'checkout')
+            ->sum(DB::raw('COALESCE(quantity, 1)'));
+    }
+
+    public function totalCostUsedSum()
+    {
+        $replenishCostTotal = $this->replenishTotalCostSum();
+
+        if ($replenishCostTotal !== null) {
+            return $replenishCostTotal;
+        }
+
+        return $this->purchase_cost !== null ? $this->numConsumablesUsed() * $this->purchase_cost : null;
+    }
+
+    public function replenishTotalCostSum(): ?float
+    {
+        $replenishLogs = $this->assetlog()
+            ->where('action_type', '=', 'update')
+            ->where('note', 'like', 'Consumable replenished%')
+            ->whereNotNull('log_meta')
+            ->get(['log_meta']);
+
+        $total = 0.0;
+        $hasReplenishCosts = false;
+
+        foreach ($replenishLogs as $replenishLog) {
+            $meta = json_decode($replenishLog->log_meta, true);
+
+            if (!is_array($meta)) {
+                continue;
+            }
+
+            $replenishTotal = data_get($meta, 'replenish_total_cost.new');
+
+            if (!is_numeric($replenishTotal)) {
+                continue;
+            }
+
+            $total += (float) $replenishTotal;
+            $hasReplenishCosts = true;
+        }
+
+        return $hasReplenishCosts ? $total : null;
     }
     /**
      * Get the list of checkouts for this consumable
@@ -528,6 +589,19 @@ class Consumable extends SnipeModel
     }
 
     /**
+     * Query builder scope to order on order amount
+     *
+     * @param \Illuminate\Database\Query\Builder $query Query builder instance
+     * @param string                             $order Order
+     *
+     * @return \Illuminate\Database\Query\Builder          Modified query builder
+     */
+    public function scopeOrderAmount($query, $order)
+    {
+        return $query->orderBy('consumables_users_count', $order);
+    }
+
+    /**
      * Query builder scope to order on supplier
      *
      * @param \Illuminate\Database\Query\Builder $query Query builder instance
@@ -543,5 +617,35 @@ class Consumable extends SnipeModel
     public function scopeOrderByCreatedBy($query, $order)
     {
         return $query->leftJoin('users as users_sort', 'consumables.created_by', '=', 'users_sort.id')->select('consumables.*')->orderBy('users_sort.first_name', $order)->orderBy('users_sort.last_name', $order);
+    }
+
+    public function scopeOrderTotalCost($query, $order)
+    {
+        $usedQtySub = DB::table('action_logs')
+            ->selectRaw('item_id, SUM(COALESCE(quantity, 1)) as used_quantity')
+            ->where('item_type', self::class)
+            ->where('action_type', 'checkout')
+            ->groupBy('item_id');
+
+        $replenishValueExpr = "NULLIF(REPLACE(JSON_EXTRACT(log_meta, '$.replenish_total_cost.new'), '\"', ''), '')";
+
+        $replenishCostSub = DB::table('action_logs')
+            ->selectRaw('item_id, SUM(COALESCE(CAST('.$replenishValueExpr.' AS DECIMAL(20,6)), 0)) as replenish_total_cost')
+            ->selectRaw('SUM(CASE WHEN '.$replenishValueExpr.' IS NOT NULL THEN 1 ELSE 0 END) as replenish_rows')
+            ->where('item_type', self::class)
+            ->where('action_type', 'update')
+            ->where('note', 'like', 'Consumable replenished%')
+            ->whereNotNull('log_meta')
+            ->groupBy('item_id');
+
+        return $query
+            ->leftJoinSub($usedQtySub, 'consumables_used_sort', function ($join) {
+                $join->on('consumables.id', '=', 'consumables_used_sort.item_id');
+            })
+            ->leftJoinSub($replenishCostSub, 'consumables_replenish_sort', function ($join) {
+                $join->on('consumables.id', '=', 'consumables_replenish_sort.item_id');
+            })
+            ->select('consumables.*')
+            ->orderByRaw('CASE WHEN COALESCE(consumables_replenish_sort.replenish_rows, 0) > 0 THEN COALESCE(consumables_replenish_sort.replenish_total_cost, 0) ELSE COALESCE(consumables.purchase_cost, 0) * COALESCE(consumables_used_sort.used_quantity, 0) END '.$order);
     }
 }

@@ -6,5 +6,5 @@ return array (
   'prerelease_version' => '',
   'hash_version' => 'g91a95dbc6',
   'full_hash' => 'v8.4.0-475-g91a95dbc6',
-  'branch' => 'develop',
+  'branch' => 'master',
 );
