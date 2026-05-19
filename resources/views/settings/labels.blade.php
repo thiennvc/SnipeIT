@@ -18,6 +18,30 @@
         .checkbox label {
             padding-right: 40px;
         }
+
+        .import-toggle .btn {
+            background-color: #f5f5f5; /* light neutral */
+            color: #333;
+        }
+
+        .import-toggle .btn:hover {
+            background-color: #e6e6e6;
+        }
+
+        .import-toggle .btn.active {
+            background-color: #337ab7; /* Bootstrap primary */
+            color: #fff;
+        }
+
+        .import-toggle .btn:focus,
+        .import-toggle .btn:active:focus,
+        .import-toggle .btn.active:focus,
+        .import-toggle .btn.focus,
+        .import-toggle .btn.active.focus {
+            outline: none !important;
+            box-shadow: none !important;
+            -webkit-box-shadow: none !important;
+        }
     </style>
 
     <form method="POST" action="{{ route('settings.labels.save') }}" accept-charset="UTF-8" id="settingsForm" autocomplete="off" class="form-horizontal" role="form">
@@ -53,16 +77,112 @@
                                 <p class="help-block">
                                     {!! trans('admin/settings/general.label2_enable_help') !!}
                                 </p>
-
-
-
                             </div>
                         </div>
 
 
                         @if ($setting->label2_enable)
-                            <!-- New Settings -->
+                        <!-- Import Label -->
+                        <div class="form-group">
+                            <div class="col-md-3 text-right">
+                                <label for="config_snapshot" class="control-label">
+                                    Import Label Config
+                                </label>
+                            </div>
 
+                            <div class="col-md-7">
+                                <input
+                                        type="hidden"
+                                        name="import_method"
+                                        id="import_method"
+                                        value="json"
+                                        form="import-label-form"
+                                >
+
+                                <div class="btn-group import-toggle" role="group">
+                                    <button
+                                            type="button"
+                                            class="btn btn-primary import-toggle-btn active"
+                                            data-method="json"
+                                    >
+                                        JSON
+                                    </button>
+
+                                    <button
+                                            type="button"
+                                            class="btn btn-default import-toggle-btn"
+                                            data-method="text"
+                                    >
+                                        Text
+                                    </button>
+                                </div>
+
+                                <div id="text-input-group" style="display:none; margin-top:10px;">
+                                    <div class="import-inline-row">
+                                        <textarea
+                                                name="config_snapshot"
+                                                form="import-label-form"
+                                                id="config_snapshot"
+                                                class="form-control"
+                                                rows="4"
+                                                placeholder="Paste label config JSON here"
+                                        >{{ old('config_snapshot') }}</textarea>
+
+                                        <button
+                                                type="submit"
+                                                form="import-label-form"
+                                                id="import-text-button"
+                                                class="btn btn-primary"
+                                                disabled
+                                        >
+                                            Import
+                                        </button>
+                                    </div>
+
+                                    <p id="json-validation-message" class="help-block" style="display:none;"></p>
+                                </div>
+
+                                <div id="json-input-group" style="margin-top:10px; margin-bottom:15px;">
+                                    <div class="input-group">
+                                        <input
+                                                type="file"
+                                                name="config_file"
+                                                form="import-label-form"
+                                                id="config_file"
+                                                class="form-control"
+                                                accept=".json,application/json"
+                                        >
+
+                                        <span class="input-group-btn">
+                                            <button
+                                                    type="submit"
+                                                    form="import-label-form"
+                                                    id="import-file-button"
+                                                    class="btn btn-primary"
+                                                    disabled
+                                            >
+                                                Import
+                                            </button>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                @if ($errors->has('config_snapshot'))
+                                    <ul class="alert-msg list-unstyled" style="margin-top: 10px;">
+                                        @foreach ((array) $errors->get('config_snapshot') as $message)
+                                            @if (is_array($message))
+                                                @foreach ($message as $line)
+                                                    <li>{!! $line !!}</li>
+                                                @endforeach
+                                            @else
+                                                <li>{!! $message !!}</li>
+                                            @endif
+                                        @endforeach
+                                    </ul>
+                                @endif
+                            </div>
+                        </div>
+                        <!-- New Settings -->
                         <fieldset name="select-template">
                             <x-form.legend>
                                 {{ trans('admin/settings/general.select_template') }}
@@ -72,35 +192,27 @@
                             <div class="form-group{{ $errors->has('label2_template') ? ' has-error' : '' }}">
 
                                 <div class="col-md-12">
-                                    <table
-                                        data-columns="{{ \App\Presenters\LabelPresenter::dataTableLayout() }}"
-                                        data-cookie="true"
-                                        data-cookie-id-table="label2TemplateTable"
-                                        data-id-table="label2TemplateTable"
-                                        data-select-item-name="label2_template"
-                                        data-id-field="name"
-                                        data-side-pagination="server"
-                                        data-sort-name="name"
-                                        data-sort-order="asc"
-                                        data-url="{{ route('api.labels.index') }}"
-                                        id="label2TemplateTable"
-                                        class="table table-striped snipe-table"
-                                    ></table>
-                                    <script>
-                                        document.addEventListener('DOMContentLoaded', () => {
-                                            const chosenLabel = "{{ old('label2_template', $chosenLabel ?? '') }}";
-                                            $('#label2TemplateTable').on('load-success.bs.table', (e) => {
-                                                if (chosenLabel) {
-                                                    $('input[name="label2_template"][value="' + chosenLabel + '"]').prop('checked', true);
-                                                }
-                                                let form = document.getElementById('settingsForm');
-                                                form.dispatchEvent(new Event('change'));
-                                            });
-                                        });
-                                    </script>
+                                    <x-container>
+                                        <x-box name="label-templates">
+                                            <x-table.labels/>
+                                        </x-box>
+                                    </x-container>
                                 </div>
                             </div>
                         </fieldset>
+
+                        <fieldset name="label-preview">
+                            <x-form.legend>
+                                {{ trans('admin/settings/general.label2_label_preview') }}: <code
+                                        id="selected-template-display">{{ $setting->label2_template_display }}</code>
+                            </x-form.legend>
+                            <div class="col-md-12" style="margin-bottom: 10px;">
+                                <input type="hidden" name="label2_template" id="label2_template"
+                                       value="{{ old('label2_template', $setting->label2_template) }}">
+                                @include('partials.label2-preview')
+                            </div>
+                        </fieldset>
+
 
                         <fieldset name="label-settings">
                             <x-form.legend help_text="{{ trans('admin/settings/general.labels_title_help') }}">
@@ -379,14 +491,17 @@
 
                     </fieldset>
 
-                    <fieldset name="label-preview">
-                        <x-form.legend>
-                            {{ trans('admin/settings/general.label2_label_preview') }}: <code>{{ $setting->label2_template}}</code>
-                        </x-form.legend>
-                            <div class="col-md-12" style="margin-bottom: 10px;">
-                                @include('partials.label2-preview')
-                            </div>
-                    </fieldset>
+                    {{--                    <fieldset name="label-preview">--}}
+                    {{--                        <x-form.legend>--}}
+                    {{--                            {{ trans('admin/settings/general.label2_label_preview') }}: <code--}}
+                    {{--                                    id="selected-template-display">{{ $setting->label2_template_display }}</code>--}}
+                    {{--                        </x-form.legend>--}}
+                    {{--                            <div class="col-md-12" style="margin-bottom: 10px;">--}}
+                    {{--                                <input type="hidden" name="label2_template" id="label2_template"--}}
+                    {{--                                       value="{{ old('label2_template', $setting->label2_template) }}">--}}
+                    {{--                                @include('partials.label2-preview')--}}
+                    {{--                            </div>--}}
+                    {{--                    </fieldset>--}}
 
                             @include('partials.bootstrap-table')
 
@@ -592,6 +707,14 @@
     </div> <!-- /.row-->
 
     </form>
+    <form id="delete-custom-label-form" method="POST" style="display:none;">
+        @csrf
+        @method('DELETE')
+    </form>
+    <form id="import-label-form" method="POST" enctype="multipart/form-data"
+          action="{{ route('settings.labels.import') }}">
+        @csrf
+    </form>
 
 @stop
 
@@ -646,6 +769,158 @@
 
 
             });
+        });
+
+        $(function () {
+            let isPreselecting = false;
+
+            $('#label2TemplateTable').on('check.bs.table', function (e, row) {
+                if (isPreselecting) {
+                    return;
+                }
+
+                const value = row.source === 'custom'
+                    ? 'custom:' + row.custom_label_id
+                    : row.name;
+
+                $('#label2_template').val(value);
+                $('#selected-template-display').text(row.name || value);
+
+                document.getElementById('settingsForm')?.dispatchEvent(new Event('change'));
+            });
+
+            $('#label2TemplateTable').on('load-success.bs.table', function () {
+                const selected = $('#label2_template').val();
+
+                isPreselecting = true;
+
+                $('#label2TemplateTable').bootstrapTable('getData').forEach((row, index) => {
+                    const value = row.source === 'custom'
+                        ? 'custom:' + row.custom_label_id
+                        : row.name;
+
+                    if (value === selected) {
+                        $('#label2TemplateTable').bootstrapTable('check', index);
+                    }
+                });
+
+                isPreselecting = false;
+
+                document.getElementById('settingsForm')?.dispatchEvent(new Event('change'));
+            });
+        });
+
+
+        const deleteLabelUrlTemplate = "{{ route('settings.labels.destroy', ['label' => 'label_id']) }}";
+        const editLabelUrlTemplate = "{{ route('settings.labels.edit', ['label' => 'label_id']) }}";
+
+        $(document).on('click', '.copy-label-json', async function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            const $btn = $(this);
+            const originalHtml = $btn.html();
+
+            try {
+                const json = decodeURIComponent($btn.data('json'));
+
+                await navigator.clipboard.writeText(json);
+
+                $btn
+                    .removeClass('btn-primary')
+                    .addClass('btn-success')
+                    .html('<i class="fa fa-check"></i>');
+
+                setTimeout(() => {
+                    $btn
+                        .removeClass('btn-success')
+                        .addClass('btn-primary')
+                        .html(originalHtml);
+                }, 1500);
+            } catch (e) {
+                console.error(e);
+
+                $btn
+                    .removeClass('btn-primary')
+                    .addClass('btn-danger')
+                    .html('<i class="fa fa-times"></i>');
+
+                setTimeout(() => {
+                    $btn
+                        .removeClass('btn-danger')
+                        .addClass('btn-primary')
+                        .html(originalHtml);
+                }, 1500);
+            }
+        });
+        $(document).on('click', '.export-label-json', function () {
+
+            const json = decodeURIComponent($(this).data('json'));
+            const name = decodeURIComponent($(this).data('name'));
+
+            const blob = new Blob([json], {
+                type: 'application/json;charset=utf-8'
+            });
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const safeName = name.replace(/[^\w\-]+/g, '_');
+
+            a.href = url;
+            a.download = `${safeName}.json`;
+
+            document.body.appendChild(a);
+            a.click();
+
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+        });
+
+        $('.import-toggle-btn').on('click', function () {
+            const method = $(this).data('method');
+
+            $('.import-toggle-btn')
+                .removeClass('btn-primary active')
+                .addClass('btn-default');
+
+            $(this)
+                .addClass('btn-primary active')
+                .removeClass('btn-default');
+
+            $('#import_method').val(method);
+
+            $('#text-input-group').toggle(method === 'text');
+            $('#json-input-group').toggle(method === 'json');
+        });
+
+        $('#config_file').on('change', function () {
+            const hasFile = this.files && this.files.length > 0;
+
+            $('#import-file-button').prop('disabled', !hasFile);
+        });
+
+        $('#config_snapshot').on('input', function () {
+
+            const value = $(this).val().trim();
+
+            try {
+                JSON.parse(value);
+
+                $('#import-text-button').prop('disabled', false);
+
+                $('#json-validation-message')
+                    .hide()
+                    .text('');
+
+            } catch (e) {
+
+                $('#import-text-button').prop('disabled', true);
+
+                $('#json-validation-message')
+                    .show()
+                    .addClass('text-danger')
+                    .text('Invalid JSON');
+            }
         });
 
     </script>

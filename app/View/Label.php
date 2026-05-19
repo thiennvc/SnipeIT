@@ -2,6 +2,8 @@
 
 namespace App\View;
 
+use App\Models\Labels\CustomLabels\PreviewSheetLabel;
+use App\Models\Labels\CustomUserLabel;
 use App\Models\Labels\Field;
 use App\Models\Labels\Label as LabelModel;
 use App\Models\Labels\Sheet;
@@ -44,7 +46,31 @@ class Label implements View
         $settings = $this->data->get('settings');
         $assets = $this->data->get('assets');
         $offset = $this->data->get('offset');
+        $template = $this->data->get('template');
 
+        if ($template === null) {
+            $templateSetting = $settings->label2_template ?? 'DefaultLabel';
+
+            if (str_starts_with((string) $templateSetting, 'custom:')) {
+                $customLabel = CustomUserLabel::find((int) str_replace('custom:', '', $templateSetting));
+
+                if ($customLabel) {
+                    $baseLabel = CustomUserLabel::makeBaseLabel(
+                        data_get($customLabel->config_snapshot, 'template', $customLabel->base_label)
+                    );
+
+                    $template = new PreviewSheetLabel;
+
+                    if ($baseLabel) {
+                        $template->seedFromTemplate($baseLabel);
+                    }
+
+                    $template->applyEditorConfig($customLabel->config_snapshot ?? []);
+                }
+            } else {
+                $template = LabelModel::find($templateSetting);
+            }
+        }
         // If disabled, pass to legacy view
         if ((! $settings->label2_enable)) {
             return view('hardware/labels')
@@ -54,7 +80,9 @@ class Label implements View
                 ->with('count', $this->data->get('count'));
         }
 
-        $template = LabelModel::find($settings->label2_template);
+        if ($template === null) {
+            $template = LabelModel::find($settings->label2_template);
+        }
 
         if ($template === null) {
             return redirect()->route('settings.labels.index')->with('error', trans('admin/settings/message.labels.null_template'));
