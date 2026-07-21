@@ -10,22 +10,24 @@ use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Password;
 use Symfony\Component\Mime\Email;
 
-#[AllowDynamicProperties]
 class WelcomeNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
     public $expire_date;
+    public $token;
 
     /**
      * Create a new notification instance.
      *
      * @return void
      */
-    public function __construct(public User $user)
+    public function __construct(
+        public User $user
+    )
     {
-        $this->user->token = Password::broker('invites')->createToken($user);
-        $this->user->expire_date = now()->addMinutes((int) config('auth.passwords.invites.expire', 2880))->format('F j, Y, g:i a');
+        $this->token = Password::broker('invites')->createToken($user);
+        $this->expire_date = now()->addMinutes((int) config('auth.passwords.invites.expire', 2880))->format('F j, Y, g:i a');
     }
 
     /**
@@ -48,7 +50,11 @@ class WelcomeNotification extends Notification implements ShouldQueue
 
         return (new MailMessage)
             ->subject('👋 '.trans('mail.welcome', ['name' => $this->user->first_name.' '.$this->user->last_name]))
-            ->markdown('notifications.Welcome', $this->user->toArray())
+            ->markdown('notifications.Welcome',
+                $this->user->toArray() + [
+                    'expire_date' => $this->expire_date,
+                    'token' => $this->token,
+                ])
             ->withSymfonyMessage(function (Email $message) {
                 $message->getHeaders()->addTextHeader(
                     'X-System-Sender', 'Snipe-IT'
