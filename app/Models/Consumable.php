@@ -279,7 +279,42 @@ class Consumable extends SnipeModel
      */
     public function users(): Relation
     {
-        return $this->belongsToMany(User::class, 'consumables_users', 'consumable_id', 'assigned_to')->withPivot('created_by')->withTrashed()->withTimestamps();
+        return $this->belongsToMany(User::class, 'consumables_users', 'consumable_id', 'assigned_to')
+            // A null assigned_type means "user": rows written before asset
+            // checkouts existed, and any attach() path that doesn't name a type
+            // (predefined-kit checkout, the API checkout endpoint). Asset
+            // checkouts always set the type explicitly.
+            ->where(function ($query) {
+                $query->where('consumables_users.assigned_type', User::class)
+                    ->orWhereNull('consumables_users.assigned_type');
+            })
+            ->withPivot('created_by')->withTrashed()->withTimestamps();
+    }
+
+    /**
+     * Establishes the consumable -> assets relationship for consumables
+     * that have been checked out to an asset rather than a user.
+     *
+     * @return Relation
+     */
+    public function assets(): Relation
+    {
+        return $this->belongsToMany(Asset::class, 'consumables_users', 'consumable_id', 'assigned_to')
+            ->wherePivot('assigned_type', Asset::class)
+            ->withPivot('created_by')->withTrashed()->withTimestamps();
+    }
+
+    /**
+     * Asset models this consumable is compatible with. When set, only assets
+     * of these models appear in the asset selector at checkout time — useful
+     * for things like printer toners where a cartridge only fits specific
+     * printer models. The relationship is recommended, not required: an
+     * empty list means the consumable can be checked out to any asset.
+     */
+    public function compatibleModels(): Relation
+    {
+        return $this->belongsToMany(AssetModel::class, 'consumables_asset_models', 'consumable_id', 'asset_model_id')
+            ->withTimestamps();
     }
 
     /**
@@ -336,7 +371,9 @@ class Consumable extends SnipeModel
      */
     public function numCheckedOut()
     {
-        return $this->consumables_users_count ?? $this->users()->count();
+        // Count every checkout row regardless of target type (user or asset),
+        // so the remaining-quantity math stays correct for both.
+        return $this->consumables_users_count ?? $this->consumableAssignments()->count();
     }
 
     /**
